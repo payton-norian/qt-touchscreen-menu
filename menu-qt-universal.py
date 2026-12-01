@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 import os
-import sqlite3
 import sys
+import sqlite3
+import subprocess
 import configparser
 from PyQt5.QtCore import Qt, QSize
 from PyQt5.QtGui import QIcon, QKeyEvent
@@ -22,6 +23,17 @@ import gi
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio
 
+# ==========================================
+# НАСТРОЙКИ РАЗМЕРОВ (подгоняются под экран)
+# ==========================================
+MENU_WIDTH = 980       # Ширина области со значками
+MENU_HEIGHT = 620      # Высота области со значками
+COLUMNS = 8            # Количество значков в одном ряду
+BTN_WIDTH = 110        # Ширина одной ячейки
+BTN_HEIGHT = 90        # Высота одной ячейки
+ICON_SIZE = 48         # Размер самой иконки
+# ==========================================
+
 
 class MainMenu(QWidget):
     def __init__(self):
@@ -36,12 +48,12 @@ class MainMenu(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setFocusPolicy(Qt.StrongFocus)
 
-        # 2. Стилизация через QSS (добавлены стили для кнопок вкладок)
+        # 2. Стилизация через QSS
         self.setStyleSheet("""
             QWidget#MainWindow {
-                background-color: rgba(0, 0, 0, 0.75);
+                background-color: rgba(0, 0, 0, 0.78);
                 border: 1px solid rgba(255, 255, 255, 0.2);
-                border-radius: 4px;
+                border-radius: 6px;
             }
             QScrollArea {
                 background: transparent;
@@ -53,30 +65,40 @@ class MainMenu(QWidget):
             QToolButton {
                 background: rgba(255, 255, 255, 0.1);
                 border: 1px solid rgba(255, 255, 255, 0.1);
-                border-radius: 4px;
+                border-radius: 6px;
                 color: white;
-                padding: 10px;
+                padding: 8px;
             }
             QToolButton:hover {
-                background: rgba(255, 255, 255, 0.2);
+                background: rgba(255, 255, 255, 0.22);
             }
             QPushButton.TabBtn {
                 background: rgba(255, 255, 255, 0.08);
                 border: 1px solid rgba(255, 255, 255, 0.15);
-                border-radius: 4px;
+                border-radius: 6px;
                 color: rgba(255, 255, 255, 0.75);
                 font-size: 14px;
-                padding: 6px 16px;
+                padding: 8px 16px;
             }
             QPushButton.TabBtn:hover {
-                background: rgba(255, 255, 255, 0.15);
+                background: rgba(255, 255, 255, 0.18);
                 color: white;
             }
             QPushButton.TabBtn:checked {
-                background: rgba(255, 255, 255, 0.25);
-                border: 1px solid rgba(255, 255, 255, 0.4);
+                background: rgba(255, 255, 255, 0.28);
+                border: 1px solid rgba(255, 255, 255, 0.45);
                 color: white;
-                font-weight: bold;
+            }
+            QPushButton#PowerBtn {
+                background: rgba(210, 50, 50, 0.15);
+                border: 1px solid rgba(255, 100, 100, 0.4);
+                border-radius: 6px;
+                color: white;
+                font-size: 14px;
+                padding: 8px 16px;
+            }
+            QPushButton#PowerBtn:hover {
+                background: rgba(220, 60, 60, 0.65);
             }
         """)
 
@@ -84,38 +106,50 @@ class MainMenu(QWidget):
         self.main_widget = QWidget(self)
         self.main_widget.setObjectName("MainWindow")
 
-        # Главный вертикальный Layout
         outer_layout = QVBoxLayout(self.main_widget)
-        outer_layout.setContentsMargins(12, 12, 12, 12)
-        outer_layout.setSpacing(10)
+        outer_layout.setContentsMargins(14, 14, 14, 14)
+        outer_layout.setSpacing(12)
 
-        # Верхняя панель с переключателями
+        # Верхняя панель с вкладками и кнопкой выключения
         header_layout = QHBoxLayout()
         header_layout.setSpacing(8)
 
-        self.btn_fav = QPushButton("Избранное")
-        self.btn_fav.setProperty("class", "TabBtn")
-        self.btn_fav.setCheckable(True)
-        self.btn_fav.setChecked(True)
-
-        self.btn_all = QPushButton("Все приложения")
-        self.btn_all.setProperty("class", "TabBtn")
-        self.btn_all.setCheckable(True)
-
         self.tab_group = QButtonGroup(self)
-        self.tab_group.addButton(self.btn_fav, 0)
-        self.tab_group.addButton(self.btn_all, 1)
         self.tab_group.idClicked.connect(self.on_tab_changed)
 
-        header_layout.addWidget(self.btn_fav)
-        header_layout.addWidget(self.btn_all)
+        # Список вкладок: (ID, Название на кнопке)
+        tabs = [
+            (0, "Избранное"),
+            (1, "Интернет"),
+            (2, "Офис"),
+            (3, "Графика"),
+            (4, "Все")
+        ]
+
+        for tab_id, title in tabs:
+            btn = QPushButton(title)
+            btn.setProperty("class", "TabBtn")
+            btn.setCheckable(True)
+            if tab_id == 0:
+                btn.setChecked(True)
+            self.tab_group.addButton(btn, tab_id)
+            header_layout.addWidget(btn)
+
         header_layout.addStretch()
+
+        # Кнопка выключения
+        self.btn_power = QPushButton("Выключить")
+        self.btn_power.setObjectName("PowerBtn")
+        self.btn_power.setIcon(QIcon.fromTheme("system-shutdown"))
+        self.btn_power.clicked.connect(self.shutdown_system)
+        header_layout.addWidget(self.btn_power)
+
         outer_layout.addLayout(header_layout)
 
-        # Прокрутка
+        # Область прокрутки
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
-        self.scroll.setFixedSize(980, 620)
+        self.scroll.setFixedSize(MENU_WIDTH, MENU_HEIGHT)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         outer_layout.addWidget(self.scroll)
@@ -135,26 +169,34 @@ class MainMenu(QWidget):
         window_layout.setContentsMargins(0, 0, 0, 0)
         window_layout.addWidget(self.main_widget)
 
-        # По умолчанию загружаем Избранное
-        self.populate_grid(only_favorites=True)
+        # По умолчанию загружаем Избранное (ID = 0)
+        self.populate_grid(tab_id=0)
 
         # Центрирование окна на экране
         self.adjustSize()
         self.center_on_screen()
 
     def on_tab_changed(self, tab_id):
-        # Сбрасываем прокрутку наверх при переключении
         self.scroll.verticalScrollBar().setValue(0)
-        self.populate_grid(only_favorites=(tab_id == 0))
+        self.populate_grid(tab_id=tab_id)
+
+    def shutdown_system(self):
+        """Вызывает стандартное окно выхода/выключения KDE Plasma"""
+        self.close()
+        try:
+            # Команда для вызова меню завершения работы в KDE
+            subprocess.Popen([
+                "qdbus", "org.kde.ksmserver", "/KSMServer",
+                "logout", "-1", "2", "2"
+            ])
+        except Exception as e:
+            print(f"Не удалось вызвать диалог выключения: {e}")
 
     def _load_desktop_app(self, desktop_id):
         try:
             return Gio.DesktopAppInfo.new(desktop_id)
         except TypeError:
             return None
-
-
-
 
     def get_plasma_favorites(self):
         db_path = os.path.expanduser("~/.local/share/kactivitymanagerd/resources/database")
@@ -163,11 +205,9 @@ class MainMenu(QWidget):
 
         favorites = []
         try:
-            # Открываем базу в режиме "только чтение" (uri=True), чтобы не блокировать kactivitymanagerd
             conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
             cursor = conn.cursor()
 
-            # Запрашиваем все приложения из глобального избранного
             query = """
                 SELECT targettedResource 
                 FROM ResourceLink 
@@ -178,7 +218,6 @@ class MainMenu(QWidget):
             rows = cursor.fetchall()
             conn.close()
 
-            # Собираем словарь доступных приложений: {desktop_id: app_info}
             apps_map = {}
             for (resource,) in rows:
                 if resource.startswith("applications:"):
@@ -187,15 +226,11 @@ class MainMenu(QWidget):
                     if app_info and app_info.should_show():
                         apps_map[desktop_id] = app_info
 
-            # Читаем порядок сортировки из statsrc (если пользователь менял порядок иконок)
             ordered_ids = self._get_favorites_order()
-            
-            # Сначала добавляем те, что есть в списке сортировки
             for d_id in ordered_ids:
                 if d_id in apps_map:
                     favorites.append(apps_map.pop(d_id))
-            
-            # Затем добавляем остальные (свежедобавленные пользователем)
+
             favorites.extend(apps_map.values())
 
         except sqlite3.Error as e:
@@ -204,7 +239,6 @@ class MainMenu(QWidget):
         return favorites
 
     def _get_favorites_order(self):
-        """Вспомогательный метод для получения пользовательского порядка иконок из statsrc"""
         config_path = os.path.expanduser("~/.config/kactivitymanagerd-statsrc")
         if not os.path.exists(config_path):
             return []
@@ -227,12 +261,21 @@ class MainMenu(QWidget):
             if item.strip().startswith("applications:")
         ]
 
+    def get_apps_by_category(self, category_name=None):
+        """Возвращает все приложения или отфильтрованные по XDG-категории"""
+        apps = []
+        for app in Gio.AppInfo.get_all():
+            if not app.should_show():
+                continue
 
+            if category_name is None:
+                apps.append(app)
+            else:
+                # Получаем строку категорий из .desktop файла (например, "Network;WebBrowser;")
+                categories = app.get_categories() or ""
+                if category_name in categories.split(";"):
+                    apps.append(app)
 
-
-
-    def get_all_applications(self):
-        apps = [app for app in Gio.AppInfo.get_all() if app.should_show()]
         apps.sort(key=lambda a: a.get_display_name().lower())
         return apps
 
@@ -243,29 +286,42 @@ class MainMenu(QWidget):
             if widget is not None:
                 widget.deleteLater()
 
-    def populate_grid(self, only_favorites=True):
+    def populate_grid(self, tab_id=0):
         self.clear_grid()
 
-        if only_favorites:
+        if tab_id == 0:  # Избранное
+            apps = self.get_plasma_favorites()
+
+
+
+    def populate_grid(self, tab_id=0):
+        self.clear_grid()
+
+        if tab_id == 0:  # Избранное
             apps = self.get_plasma_favorites()
             if not apps:
                 for d_id in ["systemsettings.desktop", "org.kde.dolphin.desktop", "org.kde.konsole.desktop"]:
                     app_info = self._load_desktop_app(d_id)
                     if app_info:
                         apps.append(app_info)
-        else:
-            apps = self.get_all_applications()
+        elif tab_id == 1:  # Интернет
+            apps = self.get_apps_by_category("Network")
+        elif tab_id == 2:  # Офис
+            apps = self.get_apps_by_category("Office")
+        elif tab_id == 3:  # Графика
+            apps = self.get_apps_by_category("Graphics")
+        else:              # Все приложения
+            apps = self.get_apps_by_category(None)
 
-        max_columns = 8
         for index, app in enumerate(apps):
             button = self.create_button(app)
-            row = index // max_columns
-            col = index % max_columns
+            row = index // COLUMNS
+            col = index % COLUMNS
             self.grid_layout.addWidget(button, row, col)
 
     def create_button(self, app):
         button = QToolButton()
-        button.setFixedSize(110, 90)
+        button.setFixedSize(BTN_WIDTH, BTN_HEIGHT)
         button.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
         button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
 
@@ -282,7 +338,7 @@ class MainMenu(QWidget):
             icon_theme = Gio.Icon.to_string(gicon)
             qicon = QIcon.fromTheme(icon_theme)
             button.setIcon(qicon)
-            button.setIconSize(QSize(48, 48))
+            button.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
 
         button.clicked.connect(lambda: self.launch_application(app))
         return button
@@ -320,6 +376,3 @@ if __name__ == "__main__":
     menu = MainMenu()
     menu.show()
     sys.exit(app.exec_())
-
-
-
